@@ -99,7 +99,6 @@ impl Pump for SdlPump
         val kind = self.wake_kind
 
         () -> if f.set.swap(1) == 0 then push_event(user_event_of(kind, 0))
-end SdlPump
 
 /** An SDL pump whose events go to `sink`. It may be made before SDL is initialised — it is inactive
  * until the events subsystem is up — but only on the main thread, since every wait it does runs on
