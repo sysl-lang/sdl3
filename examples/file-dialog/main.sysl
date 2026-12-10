@@ -10,9 +10,9 @@ struct Waiting
 
 show(r: DialogResult)
     r match
-        Chosen(paths) -> for i in 0..<paths.len() do print(f"chosen: ${paths[i]}")
-        Cancelled -> print("cancelled")
-        Failed(message) -> print(f"failed: $message")
+        Chosen(paths) -> for i in 0..<paths.len() do println(f"chosen: ${paths[i]}")
+        Cancelled -> println("cancelled")
+        Failed(message) -> println(f"failed: $message")
 
 init()
 

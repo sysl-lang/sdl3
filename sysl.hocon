@@ -3,7 +3,7 @@
 // This is the block a consumer writes to reach this package:
 //
 //     dependencies {
-//       sdl3 { git = "github.com/sysl-lang/sdl3", version = "0.3.28" }
+//       sdl3 { git = "github.com/sysl-lang/sdl3", version = "0.3.29" }
 //     }
 //
 // The coordinate is identity rather than a URL, so it carries no `https://`, and the version is the
@@ -36,7 +36,7 @@
 
 package {
   name    = "sdl3"
-  version = "0.3.28"
+  version = "0.3.29"
 
   // **The oldest compiler this builds with, and it is a released one.** The raw-form imports
   // (`sysl.raw.ptr_cast`) and the manifest's `sysl.hocon` name do not exist before 0.6.0, so an
@@ -44,7 +44,8 @@ package {
   // checked against this release's rule for what leaves `with`, and against nothing older.
   // `sh.sysl.sdl3.control` needs the Unix domain sockets and `non_blocking` that arrived in 0.8.8, and
   // the send that answers an error rather than raising `SIGPIPE`, and `set_send_buffer`, of 0.8.10.
-  sysl = "0.10.0"
+  // The examples and tests call `println`, the name 0.19.0 gave the printing function.
+  sysl ="0.19.0"
 }
 
 // **`posix`, because SDL is a hosted library.** It opens devices, starts threads, talks to a window
@@ -89,7 +90,7 @@ requires {
 // timers at once, and with it the `kairos` package. With it off, that module is empty and nothing
 // of kairos is fetched or built. It only adds.
 //
-//     sdl3 { git = "github.com/sysl-lang/sdl3", version = "0.3.28", features = [kairos] }
+//     sdl3 { git = "github.com/sysl-lang/sdl3", version = "0.3.29", features = [kairos] }
 features {
   kairos = [kairos]
 }

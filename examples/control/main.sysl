@@ -40,7 +40,7 @@ main(args: []string)
             Some(name) -> Respond(error_response(409, f"there is no $name to grab")))
 
     renderer.set_vsync(true)
-    print(f"${window.title()}: listening on ${control.path()}")
+    println(f"${window.title()}: listening on ${control.path()}")
 
     var running = true
 

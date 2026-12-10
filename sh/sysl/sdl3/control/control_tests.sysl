@@ -1547,11 +1547,11 @@ a_large_answer_is_not_carried_a_buffer_of_8_kb_at_a_time()
     val small = frames_for_big(control, at, 0)
     val ms = now_ms() - started
 
-    print(f"3 MB answer, default client buffer: $small frames, $ms ms")
+    println(f"3 MB answer, default client buffer: $small frames, $ms ms")
 
     val big = frames_for_big(control, at, 4194304)
 
-    print(f"3 MB answer, 4 MB client buffer: $big frames")
+    println(f"3 MB answer, 4 MB client buffer: $big frames")
 
     // At 8 KB a turn it is 366 frames; with the buffer raised it goes in a few.
     assert(small < 100 && big < 100, f"the accepted connection's send buffer is raised: $small frames and $ms ms by default, $big with a 4 MB client buffer")
