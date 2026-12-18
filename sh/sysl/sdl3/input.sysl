@@ -27,7 +27,7 @@ import sysl.text.{cstring, from_cstring}
 // it later reads the later state. That is why it holds a length as well: an index past the end
 // would be reading whatever follows SDL's table.
 struct KeyboardState
-    ptr: *bool
+    ptr: *const bool
     count: i32
 
     // Whether this physical key is down. A scancode outside the table answers `false` rather than

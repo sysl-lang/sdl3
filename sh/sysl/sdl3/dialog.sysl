@@ -95,7 +95,7 @@ private var no_filters: []DialogFileFilter = [DialogFileFilter(null, null); 0]
 // `files` is null when the dialog itself failed, a pointer to null when the user cancelled, and
 // otherwise a null-terminated array of UTF-8 paths. SDL frees the array as soon as this returns, so
 // every path is copied out first.
-dialog_trampoline(ud: *u8, files: **u8, filter: i32)
+dialog_trampoline(ud: *u8, files: *const *u8, filter: i32)
     val w: *i32 = ptr_cast(ud)
     val slot = w[0]
 
@@ -120,7 +120,7 @@ end dialog_trampoline
 
 // What SDL's list means. `files` is valid only until the callback returns, and `from_cstring`
 // copies. **SDL's error text is per thread**, so this has to run on the thread SDL called back on.
-private[sdl3] translate_files(files: **u8) -> DialogResult
+private[sdl3] translate_files(files: *const *u8) -> DialogResult
     if files == null then return Failed(error())
 
     var paths: Buf[string] = buf()
@@ -144,7 +144,7 @@ private[sdl3] struct FilterSet
     strings: Buf[CString]
 
     // What SDL is handed: null for no filters, as it documents.
-    pointer(self) -> *DialogFileFilter = if self.array.len == 0 then null else as_ptr(self.array)
+    pointer(self) -> *const DialogFileFilter = if self.array.len == 0 then null else as_ptr(self.array)
 end FilterSet
 
 private[sdl3] marshal_filters(filters: []const FileFilter) -> FilterSet
@@ -198,7 +198,7 @@ show_file_dialog(kind: FileDialogKind, callback: &Fn(DialogResult) -> unit,
 end show_file_dialog
 
 // Hand SDL one dialog. `held` must outlive the answer: SDL keeps the array's address.
-private start_dialog(kind: FileDialogKind, answer: *extern(*u8, **u8, i32) -> unit, userdata: *u8,
+private start_dialog(kind: FileDialogKind, answer: *extern(*u8, *const *u8, i32) -> unit, userdata: *u8,
                      window: Option[&Window], held: FilterSet, location: string, many: bool, title: string,
                      accept: string, cancel: string)
     val props = create_properties()
@@ -294,7 +294,7 @@ private var inbox: Mutex[Buf[Landed]] = Mutex.new(buf())
 private var wake_kind: u32 = 0
 
 // The one function pointer SDL holds for an `ask_*` dialog, on whichever thread SDL calls it.
-file_dialog_answered(ud: *u8, files: **u8, filter: i32)
+file_dialog_answered(ud: *u8, files: *const *u8, filter: i32)
     val who = usize(ud)
 
     inbox.with((q) -> q.push(Landed(who, translate_files(files))))

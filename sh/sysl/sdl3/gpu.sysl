@@ -426,10 +426,10 @@ struct GpuCommandBuffer
     end copy_pass
 
     // Uniform data for the shader at `slot`, copied at once: the caller's memory is not kept.
-    push_vertex_uniforms(self, slot: u32, data: *u8, length: u32) =
+    push_vertex_uniforms(self, slot: u32, data: *const u8, length: u32) =
         c.push_gpu_vertex_uniform_data(self.handle, slot, data, length)
 
-    push_fragment_uniforms(self, slot: u32, data: *u8, length: u32) =
+    push_fragment_uniforms(self, slot: u32, data: *const u8, length: u32) =
         c.push_gpu_fragment_uniform_data(self.handle, slot, data, length)
 
     // The next image of a claimed window's swapchain, or None where there is none to draw into (a

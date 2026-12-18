@@ -426,11 +426,11 @@ struct Texture
     // Replace the whole of a streaming texture from a CPU buffer. `pitch` is bytes per row of the
     // source — a Cairo image surface's stride, say — and the source's pixel layout has to match the
     // texture's format.
-    update(&self, pixels: *u8, pitch: i32) -> bool =
+    update(&self, pixels: *const u8, pitch: i32) -> bool =
         c.update_texture(self.handle, null, pixels, pitch)
 
     // Replace a rectangle of it.
-    update_rect(&self, r: Rect, pixels: *u8, pitch: i32) -> bool
+    update_rect(&self, r: Rect, pixels: *const u8, pitch: i32) -> bool
         var v = r
 
         c.update_texture(self.handle, &v, pixels, pitch)
@@ -443,14 +443,14 @@ struct Texture
     //
     // Pass them Y, U, V whatever the texture's format: SDL swaps them itself for YV12. From
     // libavcodec, `data(0)/linesize(0)` is Y, `1` is U and `2` is V.
-    update_yuv(&self, y: *u8, y_pitch: i32, u: *u8, u_pitch: i32, v: *u8, v_pitch: i32) -> bool =
+    update_yuv(&self, y: *const u8, y_pitch: i32, u: *const u8, u_pitch: i32, v: *const u8, v_pitch: i32) -> bool =
         c.update_yuv_texture(self.handle, null, y, y_pitch, u, u_pitch, v, v_pitch)
 
     // Replace the whole of a two-plane texture — `Nv12` or `Nv21`, the layout hardware decoders
     // produce, whose two chroma channels share one interleaved plane. `uv_pitch` counts bytes per
     // row of that plane, so for 4:2:0 it spans `width / 2` U/V *pairs* and is typically the same
     // number as `y_pitch`.
-    update_nv(&self, y: *u8, y_pitch: i32, uv: *u8, uv_pitch: i32) -> bool =
+    update_nv(&self, y: *const u8, y_pitch: i32, uv: *const u8, uv_pitch: i32) -> bool =
         c.update_nv_texture(self.handle, null, y, y_pitch, uv, uv_pitch)
 end Texture
 

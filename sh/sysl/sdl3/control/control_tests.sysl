@@ -11,7 +11,7 @@ import sysl.fs.{exists, make_temp_dir, metadata, remove_dir_all, remove_file, sy
 import sysl.net.{Socket, unix, unix_connect, unix_listen, would_block}
 import sysl.path.join
 import sysl.posix.time.monotonic
-import sysl.slices.as_ptr
+import sysl.slices.{as_ptr, as_mut_ptr}
 import sysl.time.whole_micros
 import sysl.process
 import sysl.text.{Search, from_utf8_lossy, join as join_lines, repeat}
@@ -1488,7 +1488,7 @@ a_large_answer_arrives_whole_for_a_client_that_reads_it()
 
 private now_ms() -> long = whole_micros(monotonic()) / 1000
 
-extern "sigaction" sigaction(sig: int, act: *u8, old: *u8) -> int
+extern "sigaction" sigaction(sig: int, act: *const u8, old: *u8) -> int
 
 // Set SIGPIPE to its default action and answer what it was: the first word of `old` is the handler,
 // 0 for the default and 1 for ignored.
@@ -1500,7 +1500,7 @@ private sigpipe_was_ignored() -> bool
         act[i] = 0
         old[i] = 0
 
-    assert_eq(sigaction(13, as_ptr(act[0..<64]), as_ptr(old[0..<64])), 0)
+    assert_eq(sigaction(13, as_ptr(act[0..<64]), as_mut_ptr(old[0..<64])), 0)
 
     var ignored = false
 

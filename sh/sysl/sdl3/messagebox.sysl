@@ -77,7 +77,7 @@ private[sdl3] marshal_message_box(title: string, message: string, buttons: []con
         Some(w) -> w.handle
         None -> null
 
-    val list: *c.MessageBoxButtonData = if buttons.len == 0 then null else as_ptr(array)
+    val list: *const c.MessageBoxButtonData = if buttons.len == 0 then null else as_ptr(array)
     val data = c.MessageBoxData(kind.code(), handle, t.ptr, m.ptr, i32(buttons.len), list, null)
 
     strings.push(t)
