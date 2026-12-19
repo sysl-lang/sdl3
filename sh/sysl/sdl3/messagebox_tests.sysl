@@ -9,10 +9,10 @@ import sysl.process
 // build the structs SDL would be handed and read them back. The layout numbers are `sizeof` and
 // `offsetof` from clang over `SDL_messagebox.h` (SDL 3.4).
 
-private text_of(p: *u8) -> string = from_cstring(p).unwrap_or("<not UTF-8>")
+private text_of(p: *const u8) -> string = from_cstring(p).unwrap_or("<not UTF-8>")
 
 // The byte after the last one of a string, which has to be the NUL C reads up to.
-private terminator(p: *u8, len: usize) -> u8 = p[len]
+private terminator(p: *const u8, len: usize) -> u8 = p[len]
 
 private save_buttons() -> []MessageButton =
     [message_button(1, "Save", on_return = true), message_button(2, "Don't Save"),

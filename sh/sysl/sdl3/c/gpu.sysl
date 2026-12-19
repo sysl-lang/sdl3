@@ -291,8 +291,8 @@ extern "SDL_CreateGPUDevice" create_gpu_device(format_flags: u32, debug_mode: bo
 extern "SDL_CreateGPUDeviceWithProperties" create_gpu_device_with_properties(props: u32) -> *GPUDevice
 extern "SDL_DestroyGPUDevice" destroy_gpu_device(device: *GPUDevice)
 extern "SDL_GetNumGPUDrivers" get_num_gpu_drivers() -> i32
-extern "SDL_GetGPUDriver" get_gpu_driver(index: i32) -> *u8
-extern "SDL_GetGPUDeviceDriver" get_gpu_device_driver(device: *GPUDevice) -> *u8
+extern "SDL_GetGPUDriver" get_gpu_driver(index: i32) -> *const u8
+extern "SDL_GetGPUDeviceDriver" get_gpu_device_driver(device: *GPUDevice) -> *const u8
 extern "SDL_GetGPUShaderFormats" get_gpu_shader_formats(device: *GPUDevice) -> u32
 extern "SDL_GetGPUDeviceProperties" get_gpu_device_properties(device: *GPUDevice) -> u32
 extern "SDL_SetGPUAllowedFramesInFlight" set_gpu_allowed_frames_in_flight(device: *GPUDevice, frames: u32) -> bool
@@ -420,9 +420,9 @@ extern "SDL_CalculateGPUTextureFormatSize" calculate_gpu_texture_format_size(for
 // output function around a creation call to catch the reason.
 
 extern "SDL_GetLogOutputFunction" get_log_output_function(
-        callback: **extern(*u8, i32, i32, *u8) -> unit, userdata: **u8)
+        callback: **extern(*u8, i32, i32, *const u8) -> unit, userdata: **u8)
 extern "SDL_SetLogOutputFunction" set_log_output_function(
-        callback: *extern(*u8, i32, i32, *u8) -> unit, userdata: *u8)
+        callback: *extern(*u8, i32, i32, *const u8) -> unit, userdata: *u8)
 
 // ## The GPU renderer — the 2D renderer on a GPU device
 

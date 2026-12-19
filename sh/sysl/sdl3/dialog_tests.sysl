@@ -39,7 +39,7 @@ private struct Paths
     texts: Buf[CString]
     list: []*u8
 
-    files(self) -> *const *u8 = &self.list[0]
+    files(self) -> *const *const u8 = &self.list[0]
 end Paths
 
 private paths_of(names: []const string) -> Paths
@@ -272,7 +272,7 @@ a_callback_may_ask_again()
 // What a thread of SDL's does.
 private struct Answerer
     userdata: *u8
-    files: *const *u8
+    files: *const *const u8
     on_main: bool
 
 private answer(s: *Answerer) -> unit
@@ -352,7 +352,7 @@ private struct Burst
     userdata: *const *u8
     from: usize
     to: usize
-    files: *const *u8
+    files: *const *const u8
 
 private burst(s: *Burst) -> unit
     for i in s.from..<s.to

@@ -36,10 +36,10 @@ import sysl.text.{cstring, from_cstring}
 // asks of device creation in any case.
 
 private var captured: string = ""
-private var saved_output: *extern(*u8, i32, i32, *u8) -> unit = null
+private var saved_output: *extern(*u8, i32, i32, *const u8) -> unit = null
 private var saved_userdata: *u8 = null
 
-private log_capture(ud: *u8, category: i32, priority: i32, message: *u8)
+private log_capture(ud: *u8, category: i32, priority: i32, message: *const u8)
     val line = from_cstring(message).unwrap_or("")
 
     captured = if captured == "" then line else captured + "\n" + line

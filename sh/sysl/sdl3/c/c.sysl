@@ -106,19 +106,19 @@ struct DateTime
 
 // `SDL_Locale` — two C strings, the second of which is null when the platform names no region.
 struct Locale
-    language: *u8
-    country: *u8
+    language: *const u8
+    country: *const u8
 
 // `SDL_DialogFileFilter` — two pointers, which is what SDL reads the array as.
 struct DialogFileFilter
-    name: *u8
-    pattern: *u8
+    name: *const u8
+    pattern: *const u8
 
 // `SDL_MessageBoxButtonData` — flags, the id answered when it is chosen, and its UTF-8 label.
 struct MessageBoxButtonData
     flags: u32
     button_id: i32
-    text: *u8
+    text: *const u8
 
 // `SDL_MessageBoxColor` — three bytes, with no padding.
 struct MessageBoxColor
@@ -134,8 +134,8 @@ struct MessageBoxColorScheme
 struct MessageBoxData
     flags: u32
     window: *Window
-    title: *u8
-    message: *u8
+    title: *const u8
+    message: *const u8
     numbuttons: i32
     buttons: *const MessageBoxButtonData
     color_scheme: *MessageBoxColorScheme
@@ -243,7 +243,7 @@ struct TextEvent
     timestamp: u64
     window_id: u32
     pad: u32
-    text: *u8
+    text: *const u8
     tail: [96]u8
 
 // **`SDL_TextEditingEvent` is `SDL_TextInputEvent` with two more words on the end**, and the two
@@ -257,7 +257,7 @@ struct TextEditingEvent
     timestamp: u64
     window_id: u32
     pad: u32
-    text: *u8
+    text: *const u8
     start: i32
     length: i32
     tail: [88]u8
@@ -271,8 +271,8 @@ struct DropEvent
     x: f32
     y: f32
     pad: u32
-    source: *u8
-    data: *u8
+    source: *const u8
+    data: *const u8
     tail: [80]u8
 
 @align(8)
@@ -304,7 +304,7 @@ extern "SDL_QuitSubSystem" quit_sub_system(flags: u32)
 extern "SDL_Quit" quit()
 extern "SDL_WasInit" was_init(flags: u32) -> u32
 extern "SDL_SetMainReady" set_main_ready()
-extern "SDL_GetError" get_error() -> *u8
+extern "SDL_GetError" get_error() -> *const u8
 extern "SDL_free" free(mem: *u8)
 
 extern "SDL_Delay" delay(ms: u32)
@@ -319,7 +319,7 @@ extern "SDL_GetPerformanceFrequency" get_performance_frequency() -> u64
 
 extern "SDL_SetHint" set_hint(name: *const u8, value: *const u8) -> bool
 extern "SDL_ResetHint" reset_hint(name: *const u8) -> bool
-extern "SDL_GetHint" get_hint(name: *const u8) -> *u8
+extern "SDL_GetHint" get_hint(name: *const u8) -> *const u8
 extern "SDL_GetHintBoolean" get_hint_boolean(name: *const u8, default_value: bool) -> bool
 extern "SDL_IsMainThread" is_main_thread() -> bool
 
@@ -337,7 +337,7 @@ extern "SDL_GetWindowPixelFormat" get_window_pixel_format(window: *Window) -> u3
 extern "SDL_GetWindowSafeArea" get_window_safe_area(window: *Window, rect: *Rect) -> bool
 extern "SDL_GetWindowFlags" get_window_flags(window: *Window) -> u64
 extern "SDL_SetWindowTitle" set_window_title(window: *Window, title: *const u8) -> bool
-extern "SDL_GetWindowTitle" get_window_title(window: *Window) -> *u8
+extern "SDL_GetWindowTitle" get_window_title(window: *Window) -> *const u8
 extern "SDL_SetWindowFullscreen" set_window_fullscreen(window: *Window, fullscreen: bool) -> bool
 extern "SDL_SetWindowResizable" set_window_resizable(window: *Window, resizable: bool) -> bool
 extern "SDL_ShowWindow" show_window(window: *Window) -> bool
@@ -435,8 +435,8 @@ extern "SDL_ReadSurfacePixel" read_surface_pixel(surface: *Surface, x: i32, y: i
 extern "SDL_WriteSurfacePixel" write_surface_pixel(surface: *Surface, x: i32, y: i32,
                                                    r: u8, g: u8, b: u8, a: u8) -> bool
 
-extern "SDL_GetPixelFormatName" get_pixel_format_name(format: u32) -> *u8
-extern "SDL_GetAudioFormatName" get_audio_format_name(format: i32) -> *u8
+extern "SDL_GetPixelFormatName" get_pixel_format_name(format: u32) -> *const u8
+extern "SDL_GetAudioFormatName" get_audio_format_name(format: i32) -> *const u8
 
 // ## Properties — the typed key/value bag two calls take their settings in
 
@@ -448,7 +448,7 @@ extern "SDL_SetStringProperty" set_string_property(props: u32, name: *const u8, 
 extern "SDL_SetPointerProperty" set_pointer_property(props: u32, name: *const u8, value: *u8) -> bool
 extern "SDL_SetBooleanProperty" set_boolean_property(props: u32, name: *const u8, value: bool) -> bool
 extern "SDL_GetPointerProperty" get_pointer_property(props: u32, name: *const u8, default: *u8) -> *u8
-extern "SDL_GetStringProperty" get_string_property(props: u32, name: *const u8, default: *const u8) -> *u8
+extern "SDL_GetStringProperty" get_string_property(props: u32, name: *const u8, default: *const u8) -> *const u8
 extern "SDL_GetBooleanProperty" get_boolean_property(props: u32, name: *const u8, default: bool) -> bool
 extern "SDL_HasProperty" has_property(props: u32, name: *const u8) -> bool
 extern "SDL_GetWindowProperties" get_window_properties(window: *Window) -> u32
@@ -475,8 +475,8 @@ extern "SDL_SetModState" set_mod_state(mod: u16)
 extern "SDL_GetMouseState" get_mouse_state(x: *f32, y: *f32) -> u32
 extern "SDL_GetGlobalMouseState" get_global_mouse_state(x: *f32, y: *f32) -> u32
 extern "SDL_WarpMouseInWindow" warp_mouse_in_window(window: *Window, x: f32, y: f32)
-extern "SDL_GetScancodeName" get_scancode_name(scancode: i32) -> *u8
-extern "SDL_GetKeyName" get_key_name(key: u32) -> *u8
+extern "SDL_GetScancodeName" get_scancode_name(scancode: i32) -> *const u8
+extern "SDL_GetKeyName" get_key_name(key: u32) -> *const u8
 extern "SDL_GetScancodeFromName" get_scancode_from_name(name: *const u8) -> i32
 extern "SDL_GetKeyFromScancode"get_key_from_scancode(scancode: i32, mod: u16, key_event: bool) -> u32
 
@@ -493,7 +493,7 @@ extern "SDL_CursorVisible" cursor_visible() -> bool
 
 // ## Audio
 
-extern "SDL_GetCurrentAudioDriver" get_current_audio_driver() -> *u8
+extern "SDL_GetCurrentAudioDriver" get_current_audio_driver() -> *const u8
 extern "SDL_OpenAudioDeviceStream" open_audio_device_stream(devid: u32, spec: *const AudioSpec,
                                                             callback: *u8, userdata: *u8) -> *AudioStream
 extern "SDL_ResumeAudioStreamDevice" resume_audio_stream_device(stream: *AudioStream) -> bool
@@ -534,16 +534,16 @@ extern "SDL_DisableScreenSaver" disable_screen_saver() -> bool
 
 // ## File dialogs
 
-extern "SDL_ShowOpenFileDialog" show_open_file_dialog(callback: *extern(*u8, *const *u8, i32) -> unit, userdata: *u8,
+extern "SDL_ShowOpenFileDialog" show_open_file_dialog(callback: *extern(*u8, *const *const u8, i32) -> unit, userdata: *u8,
                                                       window: *Window, filters: *const DialogFileFilter, nfilters: i32,
                                                       default_location: *const u8, allow_many: bool)
-extern "SDL_ShowSaveFileDialog" show_save_file_dialog(callback: *extern(*u8, *const *u8, i32) -> unit, userdata: *u8,
+extern "SDL_ShowSaveFileDialog" show_save_file_dialog(callback: *extern(*u8, *const *const u8, i32) -> unit, userdata: *u8,
                                                       window: *Window, filters: *const DialogFileFilter, nfilters: i32,
                                                       default_location: *const u8)
-extern "SDL_ShowOpenFolderDialog" show_open_folder_dialog(callback: *extern(*u8, *const *u8, i32) -> unit, userdata: *u8,
+extern "SDL_ShowOpenFolderDialog" show_open_folder_dialog(callback: *extern(*u8, *const *const u8, i32) -> unit, userdata: *u8,
                                                           window: *Window, default_location: *const u8, allow_many: bool)
 extern "SDL_ShowFileDialogWithProperties" show_file_dialog_with_properties(kind: i32,
-                                                                          callback: *extern(*u8, *const *u8, i32) -> unit,
+                                                                          callback: *extern(*u8, *const *const u8, i32) -> unit,
                                                                           userdata: *u8, props: u32)
 
 // ## Message boxes
