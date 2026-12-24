@@ -10,7 +10,7 @@ on-screen keyboard, and the lifecycle events an app is stopped and restarted by.
 
 ```
 dependencies {
-  sdl3 { git = "github.com/sysl-lang/sdl3", version = "0.3.31" }
+  sdl3 { git = "github.com/sysl-lang/sdl3", version = "0.3.32" }
 }
 ```
 
@@ -209,6 +209,17 @@ poll_event() match
 ```
 
 Each also has a `Display`, so a report says `window pixel size changed` rather than `519`.
+
+A program that drives itself, a test above all, makes its events and pushes them. They come back from
+`poll_event` as real ones do:
+
+```sysl
+push_event(mouse_wheel_event(id, 0, 0.0, -0.25))                     // a trackpad's glide, in steps
+push_event(mouse_wheel_event(id, 0, 0.0, -2.0, ticks_y = -2, flipped = true))
+push_event(key_event(id, 0, SCANCODE_A, 97, 0, true, repeat = true)) // the key held down
+```
+
+`mouse_motion_event`, `mouse_button_event`, `text_input_event` and `user_event` make the others.
 
 ## Callbacks
 
@@ -769,7 +780,7 @@ SDL's queue, and `pumped` from `sh.sysl.kairos.pump` composes it with any kairos
 
 ```
 dependencies {
-  sdl3 { git = "github.com/sysl-lang/sdl3", version = "0.3.31", features = [kairos] }
+  sdl3 { git = "github.com/sysl-lang/sdl3", version = "0.3.32", features = [kairos] }
   kairos { git = "github.com/sysl-lang/kairos", version = "0.1.18" }
 }
 ```

@@ -210,7 +210,10 @@ struct MouseWheelEvent
     direction: u32
     mouse_x: f32
     mouse_y: f32
-    tail: [84]u8
+    // Since SDL 3.2.12; an older SDL leaves them zero.
+    integer_x: i32
+    integer_y: i32
+    tail: [76]u8
 
 // **The one view whose coordinates do not start where the others' do.** `SDL_TouchID` and
 // `SDL_FingerID` are both `Uint64`, so sixteen bytes of ids sit between the header and the floats

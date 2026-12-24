@@ -368,6 +368,20 @@ struct Event
     wheel_x(self) -> f32 = self.wheel().x
     wheel_y(self) -> f32 = self.wheel().y
 
+    // The same turn in whole steps, which SDL adds up from the fractions a trackpad reports: 0 until
+    // they come to a step. Always 0 from an SDL older than 3.2.12.
+    wheel_ticks_x(self) -> i32 = self.wheel().integer_x
+    wheel_ticks_y(self) -> i32 = self.wheel().integer_y
+
+    // Whether the platform turned the amounts round, as natural scrolling does. **They are already the
+    // ones the person asked for**: only a program that wants which way the hardware turned negates them.
+    wheel_flipped(self) -> bool = self.wheel().direction == MOUSEWHEEL_FLIPPED
+
+    // Where the pointer was, in window coordinates. `mouse_x` and `mouse_y` do not answer this for a
+    // wheel event, which keeps its amounts where the others keep their position.
+    wheel_mouse_x(self) -> f32 = self.wheel().mouse_x
+    wheel_mouse_y(self) -> f32 = self.wheel().mouse_y
+
     // Which mouse, and the reason to care is that one of them is not a mouse. A motion, button or
     // wheel event synthesized from a finger reports `TOUCH_MOUSEID` here, so a program reading
     // the `Finger*` events drops these and handles each tap once.
@@ -543,11 +557,26 @@ mouse_button_event(window_id: u32, which: u32, button: MouseButton, down: bool, 
     Event(*p)
 end mouse_button_event
 
+// A turn of the wheel, or a trackpad's glide: `dx` steps to the right and `dy` away from the user, whole
+// or fractions of one. `ticks_x` and `ticks_y` are the whole steps SDL would have added up by this event.
+// `flipped` marks the amounts as already turned round by natural scrolling and changes none of them. The
+// pointer is at `(x, y)` in the window.
+mouse_wheel_event(window_id: u32, which: u32, dx: f32, dy: f32, ticks_x: i32 = 0, ticks_y: i32 = 0,
+                  flipped: bool = false, x: f32 = 0.0, y: f32 = 0.0) -> Event
+    val direction = if flipped then MOUSEWHEEL_FLIPPED else MOUSEWHEEL_NORMAL
+    var w = c.MouseWheelEvent(EVENT_MOUSE_WHEEL, 0, 0, window_id, which, dx, dy, direction, x, y, ticks_x, ticks_y,
+        [0; 76])
+    val p: *c.Event = ptr_cast(&w)
+
+    Event(*p)
+end mouse_wheel_event
+
 // A key going down or up: its scancode, the keycode that scancode means under `mod`, and the modifiers
-// held. `scancode_from_name` and `key_from_scancode` answer the first two.
-key_event(window_id: u32, which: u32, scancode: i32, key: u32, mod: u16, down: bool) -> Event
+// held. `scancode_from_name` and `key_from_scancode` answer the first two. `repeat` is the system telling
+// again of a key held down.
+key_event(window_id: u32, which: u32, scancode: i32, key: u32, mod: u16, down: bool, repeat: bool = false) -> Event
     val kind = if down then EVENT_KEY_DOWN else EVENT_KEY_UP
-    var k = c.KeyboardEvent(kind, 0, 0, window_id, which, scancode, key, mod, 0, down, false, [0; 90])
+    var k = c.KeyboardEvent(kind, 0, 0, window_id, which, scancode, key, mod, 0, down, repeat, [0; 90])
     val p: *c.Event = ptr_cast(&k)
 
     Event(*p)
