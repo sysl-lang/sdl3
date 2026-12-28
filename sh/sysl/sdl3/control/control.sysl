@@ -1106,17 +1106,22 @@ surface_png(frame: &Surface) -> Result[Buf[u8], string]
 
     for y in 0..<h do out.extend(pixels[y * pitch..<y * pitch + w * 3])
 
-    encode_rgb(w, h, out.view_mut())
+    encode_rows(w, h, 2, out.view())
 end surface_png
 
-/** Tightly packed RGBA bytes as a PNG, with the alpha dropped. */
-rgba_png(width: int, height: int, rgba: []const u8) -> Result[Buf[u8], string]
+/** Tightly packed RGBA bytes as a PNG. The alpha is dropped, as a shot of a window wants, unless
+ * `keep_alpha`: a picture with a transparent ground needs it. The alpha is written as given, so the
+ * colours should not be premultiplied by it.
+ */
+rgba_png(width: int, height: int, rgba: []const u8, keep_alpha: bool = false) -> Result[Buf[u8], string]
     if width <= 0 || height <= 0 then return Err(f"a frame cannot be ${width}x$height")
 
     val w = usize(width)
     val h = usize(height)
 
     if rgba.len != w * h * 4 then return Err(f"a ${width}x$height RGBA frame is ${w * h * 4} bytes, and this is ${rgba.len}")
+
+    if keep_alpha then return encode_rows(w, h, 6, rgba)
 
     var out: Buf[u8] = buf()
 
@@ -1127,19 +1132,20 @@ rgba_png(width: int, height: int, rgba: []const u8) -> Result[Buf[u8], string]
         out.push(rgba[i * 4 + 1])
         out.push(rgba[i * 4 + 2])
 
-    encode_rgb(w, h, out.view_mut())
+    encode_rows(w, h, 2, out.view())
 end rgba_png
 
-// Level 1: a shot is made inside a frame, and speed is worth more here than bytes.
-private encode_rgb(w: usize, h: usize, rgb: []u8) -> Result[Buf[u8], string]
-    val image = png.image(w, h, 2, 8, rgb) match
+// Eight-bit rows of PNG colour type `kind`: 2 is RGB, 6 is RGBA. Level 1: a shot is made
+// inside a frame, and speed is worth more here than bytes.
+private encode_rows(w: usize, h: usize, kind: u8, rows: []const u8) -> Result[Buf[u8], string]
+    val image = png.image(w, h, kind, 8, rows) match
         Ok(i) -> i
         Err(e) -> return Err(f"the frame is not an image: $e")
 
     png.encode(image, png.Options(1, png.Filter.Adaptive, false, 65536)) match
         Ok(b) -> Ok(b)
         Err(e) -> Err(f"the frame could not be encoded: $e")
-end encode_rgb
+end encode_rows
 
 // A stale file of ours may go. Anything else at the path, or a program still answering there, may not.
 private clear_stale(at: string) -> Result[unit, ControlError]
