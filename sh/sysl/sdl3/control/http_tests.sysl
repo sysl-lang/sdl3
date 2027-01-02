@@ -241,10 +241,11 @@ a_response_is_written_exactly()
 
 @test
 every_status_answered_has_its_words()
-    val statuses = [200, 201, 202, 204, 400, 401, 403, 404, 405, 408, 409, 410, 413, 415, 422, 429, 500, 501, 503]
+    val statuses = [200, 201, 202, 204, 400, 401, 403, 404, 405, 408, 409, 410, 413, 415, 422, 429, 500, 501, 503, 504]
     val words = ["OK", "Created", "Accepted", "No Content", "Bad Request", "Unauthorized", "Forbidden", "Not Found",
         "Method Not Allowed", "Request Timeout", "Conflict", "Gone", "Content Too Large", "Unsupported Media Type",
-        "Unprocessable Content", "Too Many Requests", "Internal Server Error", "Not Implemented", "Service Unavailable"]
+        "Unprocessable Content", "Too Many Requests", "Internal Server Error", "Not Implemented", "Service Unavailable",
+        "Gateway Timeout"]
 
     for i in 0..<statuses.len
         assert_eq(reason_phrase(statuses[i]), words[i])

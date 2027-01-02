@@ -10,7 +10,7 @@ on-screen keyboard, and the lifecycle events an app is stopped and restarted by.
 
 ```
 dependencies {
-  sdl3 { git = "github.com/sysl-lang/sdl3", version = "0.3.33" }
+  sdl3 { git = "github.com/sysl-lang/sdl3", version = "0.3.34" }
 }
 ```
 
@@ -691,7 +691,7 @@ control.route((req) ->
 on, and `json`, `text`, `bytes` and `error_response` make what goes back.
 
 **A route can also forward to the built-in commands.** One added with `handle` answers a `Routed`:
-`Respond(response)`, `Pass`, or `Forward(request)`, which runs the request through the built-ins
+`Respond(response)`, `Pass`, `Later(check, limit_ms)` (below), or `Forward(request)`, which runs the request through the built-ins
 exactly as if a client had sent it. That is how a layer above names a target its own way and still
 gets the watchable pointer: a forwarded `/click` puts in the same events, in the same frames, as a
 client's `/click` with those coordinates, and the client is answered when the release is done.
@@ -708,6 +708,29 @@ control.handle((req) ->
             Some(at) -> Forward(req.rewritten("/click", f"x=${at.x}&y=${at.y}"))
             None -> Respond(error_response(409, f"nothing is called $name")))
 ```
+
+**A route can answer later.** `Later(check, limit_ms)` keeps the client waiting until `check` has an
+answer, for a command that starts something whose end nobody can name beforehand. `check` is asked
+once a `poll`, on the frame loop's thread, first in the poll that routed the request, until it answers
+`Some`:
+
+```sysl
+control.handle((req) ->
+    if req.path != "/fling" then return Pass
+
+    list.fling()
+
+    Later((last) ->
+        if list.at_rest() then Some(text(200, "at rest"))
+        else if last then Some(error_response(504, f"still moving at ${list.offset}"))
+        else None, 2000))
+```
+
+Once the limit has passed it is asked one last time, and only then is `last` true, so it can answer with
+how far things got; if it answers `None`, the client gets a 504 saying how long was waited. A limit of
+zero or less asks once, with `last` true. Only that client waits: the window draws, other connections
+are served, several may wait at once, and input sent after it is not held up. A client that hangs up
+drops its check at the next poll. `control.active()` holds while one is waiting.
 
 Routes of both kinds are asked in the order they were added. A forwarded request goes straight to the
 built-ins, not back through the routes; a path no built-in has is a 404, the wrong method a 405, and
@@ -780,7 +803,7 @@ SDL's queue, and `pumped` from `sh.sysl.kairos.pump` composes it with any kairos
 
 ```
 dependencies {
-  sdl3 { git = "github.com/sysl-lang/sdl3", version = "0.3.33", features = [kairos] }
+  sdl3 { git = "github.com/sysl-lang/sdl3", version = "0.3.34", features = [kairos] }
   kairos { git = "github.com/sysl-lang/kairos", version = "0.1.18" }
 }
 ```

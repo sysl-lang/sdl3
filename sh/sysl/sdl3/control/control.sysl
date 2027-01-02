@@ -36,13 +36,15 @@ module sh.sysl.sdl3.control
  */
 
 import sysl.buf.{Buf, buf}
-import sysl.fs.{Kind, link_metadata, make_dir, remove_dir, remove_file, rename, set_permissions}
+import sysl.fs.{IoError, Kind, link_metadata, make_dir, remove_dir, remove_file, rename, set_permissions}
+import sysl.io.poll.{Event, Poller}
+import sysl.io.wait.Writable
 import sysl.net.{Shutdown, Socket, UnixListener, peer_closed, unix, unix_connect, unix_listen, would_block}
 import sysl.path.join
 import sysl.posix.time.monotonic
 import sysl.raw.ptr_cast
 import sysl.text.{CString, Search, cstring,join as join_strings, parse_f32, parse_int, split}
-import sysl.time.whole_micros
+import sysl.time.{millis, whole_micros}
 import sh.sysl.png
 import sh.sysl.sdl3.{EVENT_KEY_DOWN, EVENT_KEY_UP, EVENT_MOUSE_BUTTON_DOWN, EVENT_MOUSE_BUTTON_UP, EVENT_MOUSE_MOTION, EVENT_MOUSE_WHEEL, EVENT_TEXT_EDITING, EVENT_TEXT_INPUT, EventKind,KMOD_ALT, KMOD_CTRL, KMOD_GUI, KMOD_LALT, KMOD_LCTRL, KMOD_LGUI, KMOD_LSHIFT, KMOD_SHIFT, MouseButton, PixelFormat, Renderer, SCANCODE_LALT, SCANCODE_LCTRL, SCANCODE_LGUI, SCANCODE_LSHIFT, Surface, WINDOW_HIDDEN, Window, error, flush_events, key_event, mod_state, mouse_button_event, mouse_motion_event, push_event, scancode_from_name, set_mod_state, text_input_event}
 import sh.sysl.sdl3.c
@@ -139,6 +141,15 @@ private struct Hold
     listener: UnixListener
     at: string
     closed: bool
+
+// A connection whose route answers later: what to ask, and since when. `line` watches for the client
+// hanging up, and closes itself when this goes.
+private struct Pending
+    conn: &Conn
+    line: Poller
+    check: &Fn(bool) -> Option[Response]
+    since: long
+    limit_ms: long
 
 // One thing the input queue does. An event step takes a frame of its own.
 private enum Step
@@ -242,6 +253,30 @@ enum Routed
      * go back through the routes. `Request.rewritten` makes one.
      */
     Forward(req: Request)
+    /** Answer it when `check` has an answer, for a command that starts something whose end nobody can
+     * name beforehand: a movement that has to come to rest, a file still loading. `check` is asked
+     * once a `poll`, on the frame loop's thread, first in the poll that routed the request, until it
+     * answers `Some`; the program draws and takes input in the meantime. Once `limit_ms` has passed
+     * it is asked one last time, and only then is its argument, `last`, true: it may answer with how
+     * far things got, and if it answers `None` the client gets a 504 saying how long was waited. A
+     * limit of zero or less asks once, with `last` true.
+     *
+     *     control.handle((req) ->
+     *         if req.path != "/fling" then return Pass
+     *
+     *         list.fling()
+     *
+     *         Later((last) ->
+     *             if list.at_rest() then Some(text(200, "at rest"))
+     *             else if last then Some(error_response(504, f"still moving at ${list.offset}"))
+     *             else None, 2000))
+     *
+     * Only this client waits. Other connections are served, several may wait at once, and it takes no
+     * place in the input queue, so a click sent after it is not held up. `check` may add routes and
+     * read the control, whose `active` holds while anything waits, `check`'s own request included.
+     * It is let go when it has answered, at the next poll after its client hangs up, and by `close`.
+     */
+    Later(check: &Fn(bool) -> Option[Response], limit_ms: long)
     /** Leave it to the next route, and then to the built-in commands. */
     Pass
 
@@ -260,6 +295,7 @@ struct Control
     private steps: Buf[Step]
     private head: usize
     private shots: Buf[&Conn]
+    private pending: Buf[&Pending]
     private typed: Buf[CString]
     private scratch: []u8
     private frames: long
@@ -280,8 +316,8 @@ struct Control
     route(&self, f: &Fn(Request) -> Option[Response]) = self.routes.push(Answers(f))
 
     /** Add a route that may also forward. `f` is asked in the same order as `route`'s, and answers
-     * with `Respond`, hands a rewritten request to the built-in commands with `Forward`, or passes it
-     * on with `Pass`. Forwarding is how a layer above adds its own way of naming a command's target:
+     * with `Respond`, hands a rewritten request to the built-in commands with `Forward`, answers once
+     * something has happened with `Later`, or passes it on with `Pass`. Forwarding is how a layer above adds its own way of naming a command's target:
      *
      *     control.handle((req) ->
      *         if req.path != "/click" then return Pass
@@ -301,11 +337,11 @@ struct Control
     /** Where the controlled pointer is, and whether it is pressed. */
     pointer(&self) -> Pointer = self.ptr
 
-    /** Whether anything is under way: input still going in, or a shot waiting for a frame. A program
-     * that sleeps until an event should keep drawing while this holds, and should wake to `poll` at
+    /** Whether anything is under way: input still going in, a shot waiting for a frame, or a route
+     * that answers `Later` and has not yet. A program that sleeps until an event should keep drawing while this holds, and should wake to `poll` at
      * least a few times a second regardless, since a client's arrival raises no SDL event.
      */
-    active(&self) -> bool = self.head < self.steps.len() || !self.shots.is_empty()
+    active(&self) -> bool = self.head < self.steps.len() || !self.shots.is_empty() || !self.pending.is_empty()
 
     /** How many times `poll` has run. */
     frame(&self) -> long = self.frames
@@ -331,6 +367,7 @@ struct Control
         val after = self.pending_class()
 
         self.apply_mute(before, after)
+        self.ask_pending(now)
         self.write_responses(now)
         self.sweep(now)
     end poll_at
@@ -418,6 +455,7 @@ struct Control
         release_filter()
         teardown(self.hold, self.conns, self.typed)
         self.shots.clear()
+        self.pending.clear()
         self.steps.clear()
         self.head = 0
     end close
@@ -507,10 +545,22 @@ struct Control
                     Forward(other) ->
                         self.builtin(conn, other, now)
                         return
+                    Later(check, limit_ms) ->
+                        self.answer_later(conn, check, limit_ms, now)
+                        return
                     Pass -> ()
 
         self.builtin(conn, req, now)
     end dispatch
+
+    private answer_later(&self, conn: &Conn, check: &Fn(bool) -> Option[Response], limit_ms: long, now: long)
+        watch_line(conn) match
+            Ok(line) ->
+                conn.phase = Phase.Waiting
+                conn.deadline = 0
+                self.pending.push(Pending(conn, line, check, now, limit_ms))
+            Err(e) -> self.respond(conn, error_response(500, f"the client could not be kept waiting: $e"), now)
+    end answer_later
 
     private builtin(&self, conn: &Conn, req: Request, now: long)
         val allow = builtin_method(req.path)
@@ -696,6 +746,38 @@ struct Control
 
         self.finish(conn)
     end queue_wait
+
+    // Ask every route that answers later whether it can now. A check is the program's code and may close
+    // the control, so the length is read afresh each time round and nothing is removed until all have
+    // been asked.
+    private ask_pending(&self, now: long)
+        var i: usize = 0
+
+        while i < self.pending.len()
+            self.ask_one(self.pending[i], now)
+            i += 1
+
+        i = self.pending.len()
+
+        while i > 0
+            i -= 1
+
+            if self.pending[i].conn.phase != Phase.Waiting then _ = self.pending.remove(i)
+    end ask_pending
+
+    private ask_one(&self, p: &Pending, now: long)
+        if hung_up(p.line)
+            shut(p.conn)
+            return
+
+        val waited = now - p.since
+        val last = waited >= p.limit_ms
+
+        p.check(last) match
+            Some(r) -> self.respond(p.conn, r, now)
+            None ->
+                if last then self.respond(p.conn, error_response(504, f"the program had no answer after $waited ms"), now)
+    end ask_one
 
     // Run the queue: at most one event a frame, so each one is a frame a program can draw and a person
     // can see. The answer goes in the same poll as the last event, and a client's next request is
@@ -934,6 +1016,24 @@ private shut(conn: &Conn)
     conn.output.clear()
     _ = conn.socket.close()
 end shut
+
+// Watch a waiting connection for its client hanging up. Registered for writing alone, which a client
+// that has only finished sending does not end: it is still there to be answered.
+private watch_line(conn: &Conn) -> Result[Poller, IoError]
+    val line = Poller.open()?
+
+    line.register(conn.socket.fd()?, [Writable], 0)?
+
+    Ok(line)
+end watch_line
+
+private hung_up(line: Poller) -> bool
+    var got = [Event.none; 1]
+
+    line.wait(got[..], Some(millis(0))) match
+        Ok(n) -> n > 0 && got[0].hangup
+        Err(_) -> false
+end hung_up
 
 // Read and throw away what a client is still sending after its answer, so that hanging up cannot turn
 // the answer it has not read yet into a connection reset. Answers the bytes read.
@@ -1206,7 +1306,7 @@ listen(path: string, window: Option[&Window] = None, opts: Options = options()) 
     val blank = Pointer(0.0, 0.0, false, MouseButton.Left, false)
     val hold: &Hold = Hold(listener, path, false)
 
-    Ok(Control(hold, window, opts, buf(), buf(), buf(), 0, buf(), buf(), [0; 16384], 0, -1, 0.0, 0.0, 0, false, blank, true, false, false))
+    Ok(Control(hold, window, opts, buf(), buf(), buf(), 0, buf(), buf(), buf(), [0; 16384], 0, -1, 0.0, 0.0, 0, false, blank, true, false, false))
 end listen
 
 private bind_private(dir: string, inner: string, address: sysl.net.UnixAddress, path: string) -> Result[UnixListener, ControlError]

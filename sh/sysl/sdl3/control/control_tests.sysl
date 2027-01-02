@@ -8,7 +8,7 @@ module sh.sysl.sdl3.control
 import sysl.buf.{Buf, buf}
 import sysl.encoding.json
 import sysl.fs.{exists, make_temp_dir, metadata, remove_dir_all, remove_file, symlink, write_text}
-import sysl.net.{Socket, unix, unix_connect, unix_listen, would_block}
+import sysl.net.{Shutdown, Socket, unix, unix_connect, unix_listen, would_block}
 import sysl.path.join
 import sysl.posix.time.monotonic
 import sysl.slices.{as_ptr, as_mut_ptr}
@@ -1227,6 +1227,455 @@ a_forwarded_request_goes_to_the_built_ins_and_not_back_through_the_routes()
     assert_eq(events().len(), 3usize, "the click went in")
     assert_eq(body_text(ask(control, &clock, "POST", "/click", "x=1&y=1")), "caught", "while a client's own is still routed")
     control.close()
+    remove_dir_all(dir).unwrap()
+
+// ## A route that answers later
+
+// What a check has been asked: each `last` it was given.
+private struct Asked
+    lasts: Buf[bool]
+
+private struct Gone
+    n: int
+
+// Held by nothing but a check, so its destructor says the check has been let go.
+private struct Token
+    gone: &Gone
+
+impl Drop for Token
+    drop(self)
+        self.gone.n += 1
+
+// A `Later` that answers on its `n`th asking, and keeps what each was told.
+private answer_on(asked: &Asked, n: usize, limit_ms: long) -> Routed
+    Later((last) ->
+        asked.lasts.push(last)
+
+        if asked.lasts.len() >= n then Some(text(200, f"asked ${asked.lasts.len()}")) else None, limit_ms)
+end answer_on
+
+private new_asked() -> &Asked = Asked(buf())
+
+// How many of the askings were told they were the last.
+private told_last(asked: &Asked) -> int
+    var n = 0
+
+    for i in 0..<asked.lasts.len()
+        if asked.lasts[i] then n += 1
+
+    n
+end told_last
+
+// What has come without the clock or the control moving.
+private silent(cl: &Client) -> bool
+    drain(cl)
+    cl.got.is_empty() && !cl.over
+end silent
+
+@test
+a_later_answer_comes_on_the_poll_its_check_has_one_and_not_before()
+    up()
+
+    val (dir, at) = socket_in("a.sock")
+    val control = listen(at, None, instant()).unwrap()
+    val asked = new_asked()
+
+    control.handle((req) -> answer_on(asked, 4, 1000))
+
+    val cl = request(at, "POST", "/go")
+
+    for i in 1..3
+        control.poll_at(long(i))
+        assert_eq(asked.lasts.len(), usize(i), "asked once a poll, from the one that routed it")
+        assert(silent(cl), f"nothing after $i")
+        assert(control.active(), "something is under way")
+
+    control.poll_at(4)
+    drain(cl)
+    assert_eq(status_of(cl), 200, "sent in the same poll")
+    assert_eq(body_text(cl), "asked 4")
+    assert(!control.active(), "and it is over")
+
+    for i in 5..8 do control.poll_at(long(i))
+
+    assert_eq(asked.lasts.len(), 4usize, "never asked again")
+    assert_eq(told_last(asked), 0, "none was the last asking")
+    control.close()
+    remove_dir_all(dir).unwrap()
+
+@test
+a_later_answer_may_come_in_the_poll_that_routed_the_request()
+    up()
+
+    val (dir, at) = socket_in("a.sock")
+    val control = listen(at, None, instant()).unwrap()
+    val asked = new_asked()
+
+    control.handle((req) -> answer_on(asked, 1, 1000))
+
+    val cl = request(at, "POST", "/go")
+
+    control.poll_at(1)
+    drain(cl)
+    assert_eq(body_text(cl), "asked 1")
+    assert_eq(told_last(asked), 0)
+    assert(!control.active())
+    control.close()
+    remove_dir_all(dir).unwrap()
+
+@test
+a_later_answer_that_never_comes_is_a_504_when_the_limit_has_passed()
+    up()
+
+    val (dir, at) = socket_in("a.sock")
+    val control = listen(at, None, instant()).unwrap()
+    val asked = new_asked()
+
+    control.handle((req) -> answer_on(asked, 1000, 100))
+
+    val cl = request(at, "POST", "/go")
+
+    control.poll_at(1000)
+    control.poll_at(1050)
+    control.poll_at(1099)
+    assert(silent(cl), "99 ms into 100")
+    assert_eq(told_last(asked), 0, "and not told it is the last")
+    control.poll_at(1107)
+    drain(cl)
+    assert(from_utf8_lossy(cl.got.view()).starts_with("HTTP/1.1 504 Gateway Timeout\r\n"), "the status and its words")
+    assert_eq(body_text(cl), "{\"error\":\"the program had no answer after 107 ms\"}\n")
+    control.poll_at(1108)
+    assert_eq(asked.lasts.len(), 4usize, "asked at the limit and not after it")
+    assert_eq(told_last(asked), 1)
+    assert(asked.lasts[3], "the one at the limit")
+    control.close()
+    remove_dir_all(dir).unwrap()
+
+@test
+a_later_answer_may_come_on_the_last_asking()
+    up()
+
+    val (dir, at) = socket_in("a.sock")
+    val control = listen(at, None, instant()).unwrap()
+
+    control.handle((req) -> Later((last) -> if last then Some(text(200, "got this far")) else None, 100))
+
+    val cl = request(at, "POST", "/go")
+
+    control.poll_at(1000)
+    control.poll_at(1099)
+    assert(silent(cl))
+    control.poll_at(1100)
+    drain(cl)
+    assert_eq(status_of(cl), 200)
+    assert_eq(body_text(cl), "got this far")
+    assert(!control.active())
+    control.close()
+    remove_dir_all(dir).unwrap()
+
+// The example in `Later`'s documentation: an answer at rest, or how far it got.
+@test
+a_check_may_say_how_far_it_got_when_the_limit_passes()
+    up()
+
+    val (dir, at) = socket_in("a.sock")
+    val control = listen(at, None, instant()).unwrap()
+    val moved: &Tally = Tally(0)
+
+    control.handle((req) ->
+        if req.path != "/fling" then return Pass
+
+        Later((last) ->
+            if moved.n >= 10 then Some(text(200, "at rest"))
+            else if last then Some(error_response(504, f"still moving at ${moved.n}"))
+            else None, 2000))
+
+    val short = request(at, "POST", "/fling")
+
+    control.poll_at(0)
+    moved.n = 7
+    control.poll_at(2000)
+    drain(short)
+    assert_eq(status_of(short), 504)
+    assert_eq(body_text(short), "{\"error\":\"still moving at 7\"}\n")
+
+    val whole = request(at, "POST", "/fling")
+
+    control.poll_at(2001)
+    assert(silent(whole))
+    moved.n = 10
+    control.poll_at(2002)
+    drain(whole)
+    assert_eq(body_text(whole), "at rest")
+    control.close()
+    remove_dir_all(dir).unwrap()
+
+@test
+a_limit_of_zero_or_less_asks_once()
+    up()
+
+    val (dir, at) = socket_in("a.sock")
+    val control = listen(at, None, instant()).unwrap()
+
+    val limits: []const long = [0, -5]
+
+    for limit in limits
+        for answers in [false, true]
+            val asked = new_asked()
+
+            control.handle((req) ->
+                if req.path == f"/go/$limit/$answers" then answer_on(asked, if answers then 1 else 2, limit) else Pass)
+
+            val cl = request(at, "POST", f"/go/$limit/$answers")
+
+            control.poll_at(7)
+            drain(cl)
+            assert_eq(status_of(cl), if answers then 200 else 504, f"limit $limit, in the poll that routed it")
+            control.poll_at(8)
+            assert_eq(asked.lasts.len(), 1usize)
+            assert_eq(told_last(asked), 1, "the only asking is the last")
+
+            if !answers then assert_eq(body_text(cl), "{\"error\":\"the program had no answer after 0 ms\"}\n")
+
+    control.close()
+    remove_dir_all(dir).unwrap()
+
+@test
+several_may_wait_at_once_and_be_answered_in_any_order()
+    up()
+
+    val (dir, at) = socket_in("a.sock")
+    val control = listen(at, None, instant()).unwrap()
+    val slow = new_asked()
+    val quick = new_asked()
+
+    control.handle((req) ->
+        req.path match
+            "/slow" -> answer_on(slow, 5, 1000)
+            "/quick" -> answer_on(quick, 2, 1000)
+            _ -> Pass)
+
+    val first = request(at, "POST", "/slow")
+
+    control.poll_at(1)
+
+    val second = request(at, "POST", "/quick")
+
+    control.poll_at(2)
+    assert(silent(first) && silent(second), "both wait")
+    control.poll_at(3)
+    drain(second)
+    assert_eq(body_text(second), "asked 2", "the later one is answered first")
+    assert(silent(first))
+    assert(control.active(), "one still waits")
+    control.poll_at(4)
+    assert(silent(first))
+    control.poll_at(5)
+    drain(first)
+    assert_eq(body_text(first), "asked 5", "and the other lost no asking to it")
+    assert(!control.active())
+    control.close()
+    remove_dir_all(dir).unwrap()
+
+@test
+input_and_other_requests_go_on_while_one_waits()
+    up()
+    empty_queue()
+
+    val (dir, at) = socket_in("a.sock")
+    val control = listen(at, None, instant()).unwrap()
+    val tally: &Tally = Tally(0)
+    var clock: long = 0
+
+    control.handle((req) ->
+        req.path match
+            "/go" -> Later((last) -> if tally.n > 0 then Some(text(200, "rest")) else None, 100000)
+            "/tap" -> Forward(req.rewritten("/click", "x=3&y=4"))
+            _ -> Pass)
+
+    val cl = request(at, "POST", "/go")
+
+    control.poll_at(1)
+    assert_eq(status_of(ask(control, &clock, "POST", "/click", "x=1&y=2")), 200, "a click is not held behind it")
+    assert_eq(events().len(), 3usize, "and went in")
+    assert_eq(status_of(ask(control, &clock, "POST", "/tap")), 200, "nor is a forwarded one")
+    assert_eq(events().len(), 3usize)
+    assert(body_text(ask(control, &clock, "GET", "/state")).contains("\"active\":true"), "the state says one waits")
+    assert(silent(cl), "it waited through all of that")
+
+    tally.n = 1
+    finish(control, cl, &clock)
+    assert_eq(body_text(cl), "rest")
+    control.close()
+    remove_dir_all(dir).unwrap()
+
+// A route whose check never answers and holds a `Token`.
+private hold_token(control: &Control, gone: &Gone, tally: &Tally)
+    control.handle((req) ->
+        val token: &Token = Token(gone)
+
+        Later((last) ->
+            tally.n += 1
+
+            if token.gone.n < 0 then Some(text(200, "never")) else None, 100000))
+end hold_token
+
+@test
+a_client_that_hangs_up_lets_its_check_go_at_the_next_poll()
+    up()
+
+    val (dir, at) = socket_in("a.sock")
+    val control = listen(at, None, instant()).unwrap()
+    val gone: &Gone = Gone(0)
+    val tally: &Tally = Tally(0)
+
+    hold_token(control, gone, tally)
+
+    val cl = request(at, "POST", "/go")
+    val stays = request(at, "POST", "/go")
+
+    control.poll_at(1)
+    control.poll_at(2)
+    assert_eq(tally.n, 4)
+    assert_eq(gone.n, 0, "both are held while their clients wait")
+    cl.socket.close().unwrap()
+    control.poll_at(3)
+    assert_eq(gone.n, 1, "let go, and only the one")
+    assert_eq(tally.n, 5, "and not asked for a client that has gone")
+    assert(control.active(), "the other still waits")
+    stays.socket.close().unwrap()
+    control.poll_at(4)
+    assert_eq(gone.n, 2)
+    assert(!control.active())
+    control.close()
+    remove_dir_all(dir).unwrap()
+
+@test
+a_client_that_has_only_finished_sending_is_still_answered()
+    up()
+
+    val (dir, at) = socket_in("a.sock")
+    val control = listen(at, None, instant()).unwrap()
+    val asked = new_asked()
+
+    control.handle((req) -> answer_on(asked, 3, 1000))
+
+    val cl = request(at, "POST", "/go")
+
+    cl.socket.shutdown(Shutdown.Write).unwrap()
+
+    for i in 1..3 do control.poll_at(long(i))
+
+    drain(cl)
+    assert_eq(body_text(cl), "asked 3")
+    control.close()
+    remove_dir_all(dir).unwrap()
+
+@test
+what_is_sent_after_a_waiting_request_changes_nothing()
+    up()
+
+    val (dir, at) = socket_in("a.sock")
+    val control = listen(at, None, instant()).unwrap()
+    val asked = new_asked()
+    var clock: long = 0
+
+    control.handle((req) -> if req.path == "/go" then answer_on(asked, 3, 1000) else Respond(text(200, "too soon")))
+
+    val cl = request(at, "POST", "/go")
+
+    control.poll_at(1)
+    cl.socket.send_all("GET /next HTTP/1.1\r\n\r\n".bytes).unwrap()
+    control.poll_at(2)
+    assert(silent(cl), "the one behind it waits too")
+    clock = 2
+    finish(control, cl, &clock)
+    assert_eq(body_text(cl), "asked 3")
+    control.close()
+    remove_dir_all(dir).unwrap()
+
+@test
+closing_while_one_waits_lets_its_check_go_and_hangs_up()
+    up()
+
+    val (dir, at) = socket_in("a.sock")
+    val control = listen(at, None, instant()).unwrap()
+    val gone: &Gone = Gone(0)
+
+    hold_token(control, gone, Tally(0))
+
+    val cl = request(at, "POST", "/go")
+
+    control.poll_at(1)
+    assert_eq(gone.n, 0)
+    control.close()
+    assert_eq(gone.n, 1)
+    assert(!control.active())
+    drain(cl)
+    assert(cl.over && cl.got.is_empty(), "the client sees the end and no answer")
+    remove_dir_all(dir).unwrap()
+
+@test
+a_check_may_add_routes_and_read_the_control()
+    up()
+
+    val (dir, at) = socket_in("a.sock")
+    val control = listen(at, None, instant()).unwrap()
+    val seen = new_asked()
+    var clock: long = 0
+
+    // Enough routes to move the buffer they are kept in, more than once, while checks are being asked.
+    control.handle((req) ->
+        if req.path != "/go" then return Pass
+
+        Later((last) ->
+            seen.lasts.push(control.active())
+
+            for i in 0..<20
+                control.route((req) -> if req.path == f"/added/$i" then Some(text(200, f"added $i")) else None)
+
+            if seen.lasts.len() >= 4 then Some(text(200, f"frame ${control.frame()}")) else None, 1000))
+
+    val one = request(at, "POST", "/go")
+    val two = request(at, "POST", "/go")
+
+    control.poll_at(1)
+    control.poll_at(2)
+    drain(one)
+    drain(two)
+    assert_eq(status_of(two), 200)
+    assert_eq(body_text(two), "frame 2")
+    clock = 2
+    finish(control, one, &clock)
+    assert_eq(body_text(one), "frame 3")
+    assert(seen.lasts[0], "its own request is under way while it is asked")
+    assert_eq(body_text(ask(control, &clock, "GET", "/added/19")), "added 19", "the routes it added answer")
+    control.close()
+    remove_dir_all(dir).unwrap()
+
+@test
+a_check_may_close_the_control()
+    up()
+
+    val (dir, at) = socket_in("a.sock")
+    val control = listen(at, None, instant()).unwrap()
+    val tally: &Tally = Tally(0)
+
+    control.handle((req) ->
+        Later((last) ->
+            tally.n += 1
+            control.close()
+            Some(text(200, f"closed ${tally.n}")), 1000))
+
+    val one = request(at, "POST", "/go")
+    val two = request(at, "POST", "/go")
+
+    control.poll_at(1)
+    assert_eq(tally.n, 1, "the other was not asked once it had closed")
+    drain(one)
+    drain(two)
+    assert(one.over && two.over, "both were hung up on")
+    assert(!control.active())
     remove_dir_all(dir).unwrap()
 
 // ## Refusals, over the wire
